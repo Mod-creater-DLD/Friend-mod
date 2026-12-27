@@ -15,17 +15,40 @@ jobs:
           unzip -q mdk.zip -d mdk
           rm -rf mdk/src
           unzip -qo "$(ls friendnpc_source*.zip | head -n 1)" -d mdk
+          cd mdk
+          if ! grep -q "net.minecraftforge.renamer" build.gradle; then
+            sed -i "/id 'net.minecraftforge.gradle'/a id 'net.minecraftforge.renamer' version '1.1.2'" build.gradle
+            cat >> build.gradle <<'EOF'
+          renamer.mappings.from minecraft.dependency.toSrgFile
+          renamer.classes(tasks.named('jar', Jar)) {
+              map.from minecraft.dependency.toSrgFile
+              archiveClassifier = 'srg'
+          }
+          tasks.named('build') { dependsOn 'renameJar' }
+          EOF
+          fi
+          cat build.gradle
       - name: Build
         run: |
           cd mdk
           chmod +x gradlew
           set -o pipefail
           ./gradlew build 2>&1 | tee ../log.txt
+      - name: Pick the game jar
+        run: |
+          mkdir out
+          for j in mdk/build/libs/*.jar; do
+            echo "$j"
+            if unzip -p "$j" com/dmytro/friendnpc/FriendMod.class | grep -aqE 'f_[0-9]+_'; then
+              cp "$j" out/friendnpc.jar
+            fi
+          done
+          test -f out/friendnpc.jar || { echo "No renamed jar found" | tee -a log.txt; exit 1; }
       - uses: actions/upload-artifact@v5
         if: success()
         with:
           name: friend-mod
-          path: mdk/build/libs/*.jar
+          path: out/friendnpc.jar
       - uses: actions/upload-artifact@v5
         if: failure()
         with:
